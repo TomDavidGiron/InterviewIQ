@@ -81,6 +81,17 @@ public class TranscriptionService {
             throw new TranscriptionException(TranscriptionException.Reason.INVALID_AUDIO, "Unsupported audio format: " + contentType);
         }
 
+        String prompt = prompt(questionText);
+        String text = request(audio, extension, prompt);
+        if (prompt != null && isEchoOf(text, prompt)) {
+            // On silence or noise the model returns the hint itself. Ask again without it: silence then
+            // comes back empty, and quiet but real speech still gets transcribed.
+            text = request(audio, extension, null);
+        }
+        return text;
+    }
+
+    private String request(byte[] audio, String extension, String prompt) {
         MultiValueMap<String, Object> form = new LinkedMultiValueMap<>();
         form.add("file", new ByteArrayResource(audio) {
             @Override
@@ -90,7 +101,6 @@ public class TranscriptionService {
         });
         form.add("model", model);
         form.add("response_format", "json");
-        String prompt = prompt(questionText);
         if (prompt != null) {
             form.add("prompt", prompt);
         }
@@ -113,6 +123,16 @@ public class TranscriptionService {
             System.err.println("[TRANSCRIBE] OpenAI transcription failed: " + e.getMessage());
             throw new TranscriptionException(TranscriptionException.Reason.FAILED, "Could not transcribe the recording. Please try again.");
         }
+    }
+
+    /** True when the transcript is (part of) the hint rather than something the user said. */
+    static boolean isEchoOf(String transcript, String prompt) {
+        String said = normalize(transcript);
+        return !said.isEmpty() && normalize(prompt).contains(said);
+    }
+
+    private static String normalize(String text) {
+        return text == null ? "" : text.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", " ").trim();
     }
 
     static String extensionFor(String contentType) {

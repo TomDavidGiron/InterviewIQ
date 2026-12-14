@@ -55,6 +55,42 @@ class TranscriptionServiceTest {
     }
 
     @Test
+    void silenceThatEchoesTheQuestionIsTranscribedAgainWithoutTheHint() {
+        String question = "What is the difference between PUT and PATCH? When would you use each?";
+        // 1st call (with hint): the model returns the hint itself, as it does on silence
+        server.expect(requestTo("https://api.openai.com/v1/audio/transcriptions"))
+                .andExpect(content().multipartDataContains(java.util.Map.of("prompt", question)))
+                .andRespond(withSuccess("{\"text\":\"" + question + "\"}", MediaType.APPLICATION_JSON));
+        // 2nd call (no hint): silence comes back empty
+        server.expect(requestTo("https://api.openai.com/v1/audio/transcriptions"))
+                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("name=\"prompt\""))))
+                .andRespond(withSuccess("{\"text\":\"\"}", MediaType.APPLICATION_JSON));
+
+        assertThat(service.transcribe(AUDIO, "audio/webm", question)).isEmpty();
+        server.verify();
+    }
+
+    @Test
+    void realAnswerIsKeptWhenItIsNotAnEcho() {
+        server.expect(requestTo("https://api.openai.com/v1/audio/transcriptions"))
+                .andRespond(withSuccess("{\"text\":\"PATCH updates part of a resource.\"}", MediaType.APPLICATION_JSON));
+
+        assertThat(service.transcribe(AUDIO, "audio/webm", "What is PATCH?")).isEqualTo("PATCH updates part of a resource.");
+        server.verify();
+    }
+
+    @Test
+    void isEchoOf_detectsTheHintComingBack() {
+        String question = "What is the difference between PUT and PATCH? When would you use each?";
+        assertThat(TranscriptionService.isEchoOf("What is the difference between PUT and PATCH?", question)).isTrue();
+        assertThat(TranscriptionService.isEchoOf("what is the difference between put and patch when would you use each", question)).isTrue();
+        // a one-word answer that happens to appear in the question is retried without the hint, not dropped
+        assertThat(TranscriptionService.isEchoOf("PATCH", question)).isTrue();
+        assertThat(TranscriptionService.isEchoOf("PUT replaces the whole resource, PATCH changes part of it.", question)).isFalse();
+        assertThat(TranscriptionService.isEchoOf("", question)).isFalse();
+    }
+
+    @Test
     void openAiErrorBecomesAFriendlyFailure() {
         server.expect(requestTo("https://api.openai.com/v1/audio/transcriptions"))
                 .andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR));
