@@ -133,7 +133,7 @@ export default function Interview() {
           ))}
         </Box>
 
-        <Typography variant="h6" sx={{ lineHeight: 1.5, fontWeight: 700, color: "text.primary" }}>
+        <Typography variant="h6" sx={{ lineHeight: 1.5, fontWeight: 700, color: "text.primary", whiteSpace: "pre-wrap" }}>
           {currentQuestion.text}
         </Typography>
 

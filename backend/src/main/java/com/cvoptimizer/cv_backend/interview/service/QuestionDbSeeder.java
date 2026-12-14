@@ -11,6 +11,8 @@ import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.Set;
 
@@ -21,15 +23,18 @@ public class QuestionDbSeeder implements ApplicationRunner {
     private final QuestionRepository questionRepository;
     private final QuestionBankService questionBankService;
     private final QuestionBankExpansion questionBankExpansion;
+    private final ImportedQuestionLoader importedQuestionLoader;
     private final ObjectMapper objectMapper;
 
     public QuestionDbSeeder(QuestionRepository questionRepository,
                             QuestionBankService questionBankService,
                             QuestionBankExpansion questionBankExpansion,
+                            ImportedQuestionLoader importedQuestionLoader,
                             ObjectMapper objectMapper) {
         this.questionRepository = questionRepository;
         this.questionBankService = questionBankService;
         this.questionBankExpansion = questionBankExpansion;
+        this.importedQuestionLoader = importedQuestionLoader;
         this.objectMapper = objectMapper;
     }
 
@@ -37,6 +42,12 @@ public class QuestionDbSeeder implements ApplicationRunner {
     public void run(ApplicationArguments args) {
         List<InterviewQuestion> all = new java.util.ArrayList<>(questionBankService.getBackendJuniorBank());
         all.addAll(questionBankExpansion.getAll());
+        // Imported questions record which open-source collection they came from in the source column
+        Map<String, String> sourceById = new HashMap<>();
+        for (ImportedQuestionLoader.ImportedQuestion imported : importedQuestionLoader.load()) {
+            all.add(imported.question());
+            sourceById.put(imported.question().getId(), "imported:" + imported.sourceName());
+        }
 
         long existingCount = questionRepository.count();
         if (existingCount >= all.size()) {
@@ -52,7 +63,7 @@ public class QuestionDbSeeder implements ApplicationRunner {
                     skipped++;
                     continue;
                 }
-                questionRepository.save(toEntity(q));
+                questionRepository.save(toEntity(q, sourceById.getOrDefault(q.getId(), "question_bank")));
                 saved++;
             } catch (Exception e) {
                 System.err.println("[QuestionDbSeeder] Skipping question " + q.getId() + ": " + e.getMessage());
@@ -65,7 +76,7 @@ public class QuestionDbSeeder implements ApplicationRunner {
         System.out.println("[QuestionDbSeeder] Seeded " + saved + " questions. Skipped " + skipped + " (duplicates or errors).");
     }
 
-    private QuestionEntity toEntity(InterviewQuestion q) throws Exception {
+    private QuestionEntity toEntity(InterviewQuestion q, String source) throws Exception {
         QuestionEntity e = new QuestionEntity();
         e.setId(q.getId());
         e.setText(q.getText());
@@ -76,7 +87,7 @@ public class QuestionDbSeeder implements ApplicationRunner {
         e.setCorrectOptionIndex(q.getCorrectOptionIndex());
         e.setStarterCode(q.getStarterCode());
         e.setDifficulty(q.getDifficulty() != null ? q.getDifficulty() : "MEDIUM");
-        e.setSource("question_bank");
+        e.setSource(source);
         e.setStatus("ACTIVE");
         e.setCreatedAt(Instant.now());
 
