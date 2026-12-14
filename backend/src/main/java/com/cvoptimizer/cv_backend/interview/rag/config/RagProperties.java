@@ -12,6 +12,12 @@ public class RagProperties {
     // Cosine similarity floor; text-embedding-3-small scores unrelated text roughly 0.0–0.25
     private double searchMinSimilarity = 0.30;
     private boolean bootstrapEnabled = true;
+    // Hybrid retrieval: merge pgvector similarity with Postgres full-text search (RRF)
+    private boolean hybridEnabled = true;
+    // Second stage: an LLM regrades the top candidates
+    private boolean rerankEnabled = true;
+    private int rerankCandidates = 20;
+    private String rerankModel = "gpt-4o-mini";
 
     public int getEmbeddingDimension() {
         return embeddingDimension;
@@ -43,5 +49,37 @@ public class RagProperties {
 
     public void setSearchMinSimilarity(double searchMinSimilarity) {
         this.searchMinSimilarity = searchMinSimilarity;
+    }
+
+    public boolean isHybridEnabled() {
+        return hybridEnabled;
+    }
+
+    public void setHybridEnabled(boolean hybridEnabled) {
+        this.hybridEnabled = hybridEnabled;
+    }
+
+    public boolean isRerankEnabled() {
+        return rerankEnabled;
+    }
+
+    public void setRerankEnabled(boolean rerankEnabled) {
+        this.rerankEnabled = rerankEnabled;
+    }
+
+    public int getRerankCandidates() {
+        return rerankCandidates;
+    }
+
+    public void setRerankCandidates(int rerankCandidates) {
+        this.rerankCandidates = rerankCandidates;
+    }
+
+    public String getRerankModel() {
+        return rerankModel;
+    }
+
+    public void setRerankModel(String rerankModel) {
+        this.rerankModel = rerankModel;
     }
 }

@@ -1,0 +1,20 @@
+{
+  "description": "Sample job postings for the question-quality eval. Each is planned with JobSpecificInterviewPlannerService and every question in the plan is graded by an LLM judge. The postings are invented for this test.",
+  "jobs": [
+    {
+      "id": "backend-java",
+      "title": "Backend Engineer (Java)",
+      "text": "Backend Engineer - Payments Platform\n\nWe are looking for a Backend Engineer with 3+ years of experience to build the services behind our payments platform.\n\nResponsibilities:\n- Design and build REST APIs in Java 21 and Spring Boot\n- Model data in PostgreSQL and write efficient SQL queries\n- Build event-driven integrations with Kafka\n- Run services on Docker and Kubernetes, with CI/CD in GitHub Actions\n- Keep payment flows correct under concurrency: idempotency, transactions, retries\n\nRequirements:\n- Strong Java and Spring Boot\n- Solid SQL and relational database design (PostgreSQL)\n- Experience with microservices and message queues (Kafka or RabbitMQ)\n- Unit and integration testing (JUnit, Mockito, Testcontainers)\n\nNice to have:\n- Redis caching\n- AWS\n- Observability (Prometheus, OpenTelemetry)"
+    },
+    {
+      "id": "frontend-react",
+      "title": "Frontend Developer (React)",
+      "text": "Frontend Developer\n\nJoin our product team to build a fast, accessible web app used by thousands of customers every day.\n\nWhat you will do:\n- Build features in React and TypeScript\n- Turn designs into responsive, accessible UIs with HTML and CSS\n- Manage client state and data fetching from REST APIs\n- Improve web performance (Core Web Vitals, bundle size, rendering)\n- Write tests with Jest and React Testing Library\n\nWhat we are looking for:\n- 2+ years with React and modern JavaScript (ES6+)\n- Strong CSS skills (flexbox, grid, responsive design)\n- Understanding of accessibility (WCAG, ARIA)\n- Git and code review experience\n\nBonus:\n- Next.js and server-side rendering\n- Design systems"
+    },
+    {
+      "id": "data-ml",
+      "title": "Machine Learning Engineer",
+      "text": "Machine Learning Engineer - Recommendations\n\nYou will build and ship the models that power personalized recommendations.\n\nResponsibilities:\n- Train and evaluate ranking and recommendation models in Python\n- Build feature pipelines with SQL and Airflow\n- Run offline evaluation (precision, recall, NDCG) and online A/B tests\n- Deploy models behind APIs with Docker\n\nRequirements:\n- Strong Python, pandas and scikit-learn\n- Machine learning fundamentals: regularization, overfitting, cross-validation, gradient boosting\n- Experience with deep learning (PyTorch or TensorFlow)\n- SQL for analytics\n\nNice to have:\n- NLP and embeddings\n- Spark or dbt"
+    }
+  ]
+}

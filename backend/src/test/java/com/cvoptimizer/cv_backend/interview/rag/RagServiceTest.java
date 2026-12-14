@@ -4,6 +4,7 @@ import com.cvoptimizer.cv_backend.interview.rag.config.RagProperties;
 import com.cvoptimizer.cv_backend.interview.rag.model.KnowledgeChunk;
 import com.cvoptimizer.cv_backend.interview.rag.repository.KnowledgeChunkVectorRepository;
 import com.cvoptimizer.cv_backend.interview.rag.service.EmbeddingService;
+import com.cvoptimizer.cv_backend.interview.rag.service.LlmChunkReranker;
 import com.cvoptimizer.cv_backend.interview.rag.service.RagService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -24,12 +25,13 @@ class RagServiceTest {
     @Mock private EmbeddingService embeddingService;
     @Mock private KnowledgeChunkVectorRepository repository;
     @Mock private RagProperties ragProperties;
+    @Mock private LlmChunkReranker reranker;
 
     private RagService service;
 
     @BeforeEach
     void setUp() {
-        service = new RagService(embeddingService, repository, ragProperties);
+        service = new RagService(embeddingService, repository, ragProperties, reranker);
     }
 
     @Test
@@ -123,6 +125,66 @@ class RagServiceTest {
         List<KnowledgeChunk> result = service.retrieveRelevantChunks("Explain row locking", List.of("sql"), 2);
 
         assertThat(result).extracting(KnowledgeChunk::getContent).containsExactly("sql-locks-1", "sql-locks-2");
+    }
+
+    @Test
+    void hybrid_mergesVectorAndKeywordResultsWithRrf() {
+        when(embeddingService.isConfigured()).thenReturn(true);
+        when(ragProperties.isHybridEnabled()).thenReturn(true);
+        float[] embedding = new float[]{0.1f};
+        when(embeddingService.embed(any())).thenReturn(embedding);
+        // "shared" is 2nd in both lists, so RRF puts it above each list's single first place
+        when(repository.searchSimilar(embedding, 9)).thenReturn(List.of(
+                chunk("vector-only", 0.70, "sql"), chunk("shared", 0.65, "sql")));
+        when(repository.searchFullText("composite | index", embedding, 9)).thenReturn(List.of(
+                chunk("keyword-only", 0.50, "sql"), chunk("shared", 0.65, "sql")));
+
+        List<KnowledgeChunk> result = service.retrieveRelevantChunks("composite index", 3);
+
+        assertThat(result).extracting(KnowledgeChunk::getContent)
+                .containsExactly("shared", "vector-only", "keyword-only");
+    }
+
+    @Test
+    void hybrid_keywordHitsBelowTheSimilarityFloorAreDropped() {
+        when(embeddingService.isConfigured()).thenReturn(true);
+        when(ragProperties.isHybridEnabled()).thenReturn(true);
+        when(ragProperties.getSearchMinSimilarity()).thenReturn(0.30);
+        when(embeddingService.embed(any())).thenReturn(new float[]{0.1f});
+        when(repository.searchSimilar(any(), anyInt())).thenReturn(List.of(chunk("relevant", 0.60, "sql")));
+        when(repository.searchFullText(any(), any(), anyInt())).thenReturn(List.of(chunk("word match only", 0.10, "css")));
+
+        List<KnowledgeChunk> result = service.retrieveRelevantChunks("index", 3);
+
+        assertThat(result).extracting(KnowledgeChunk::getContent).containsExactly("relevant");
+    }
+
+    @Test
+    void rerank_widensThePoolAndUsesTheRerankedOrder() {
+        when(embeddingService.isConfigured()).thenReturn(true);
+        when(ragProperties.isRerankEnabled()).thenReturn(true);
+        when(ragProperties.getRerankCandidates()).thenReturn(20);
+        when(reranker.isAvailable()).thenReturn(true);
+        when(embeddingService.embed(any())).thenReturn(new float[]{0.1f});
+        List<KnowledgeChunk> firstStage = List.of(chunk("a", 0.7, "java"), chunk("b", 0.6, "java"), chunk("c", 0.5, "java"));
+        when(repository.searchSimilar(any(), eq(20))).thenReturn(firstStage);
+        when(reranker.rerank("q", firstStage)).thenReturn(List.of(firstStage.get(2), firstStage.get(0), firstStage.get(1)));
+
+        List<KnowledgeChunk> result = service.retrieveRelevantChunks("q", 2);
+
+        assertThat(result).extracting(KnowledgeChunk::getContent).containsExactly("c", "a");
+    }
+
+    @Test
+    void rerank_skippedWhenNoAiIsAvailable() {
+        when(embeddingService.isConfigured()).thenReturn(true);
+        when(ragProperties.isRerankEnabled()).thenReturn(true);
+        when(reranker.isAvailable()).thenReturn(false);
+        when(embeddingService.embed(any())).thenReturn(new float[]{0.1f});
+        when(repository.searchSimilar(any(), eq(6))).thenReturn(List.of(chunk("a", 0.7, "java")));
+
+        assertThat(service.retrieveRelevantChunks("q", 2)).extracting(KnowledgeChunk::getContent).containsExactly("a");
+        verify(reranker, never()).rerank(any(), any());
     }
 
     private KnowledgeChunk chunk(String content, double similarity, String tag) {

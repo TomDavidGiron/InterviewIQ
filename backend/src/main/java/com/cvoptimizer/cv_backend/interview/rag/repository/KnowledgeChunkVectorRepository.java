@@ -119,6 +119,37 @@ public class KnowledgeChunkVectorRepository {
         return jdbcTemplate.query(sql, new KnowledgeChunkRowMapper(), vector, vector, limit);
     }
 
+    /**
+     * Keyword side of hybrid search: chunks whose text contains any of the query's words, ranked by
+     * ts_rank_cd (heading matches weigh more, see V15). The words are OR-ed because an interview
+     * question rarely shares every word with the note that answers it. The query embedding is only
+     * used to report each hit's cosine similarity, so the similarity floor applies to both sides.
+     */
+    public List<KnowledgeChunk> searchFullText(String orTsQuery, float[] queryEmbedding, int limit) {
+        if (orTsQuery == null || orTsQuery.isBlank()) {
+            return List.of();
+        }
+        String sql = """
+            SELECT
+                id,
+                chunk_key,
+                content,
+                topic,
+                tags,
+                difficulty,
+                source,
+                source_type,
+                metadata_json,
+                1 - (embedding <=> ?) AS similarity
+            FROM knowledge_chunks, to_tsquery('english', ?) AS query
+            WHERE content_tsv @@ query
+            ORDER BY ts_rank_cd(content_tsv, query) DESC, id
+            LIMIT ?
+            """;
+
+        return jdbcTemplate.query(sql, new KnowledgeChunkRowMapper(), new PGvector(queryEmbedding), orTsQuery, limit);
+    }
+
     public int count() {
         Integer count = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM knowledge_chunks", Integer.class);
         return count == null ? 0 : count;

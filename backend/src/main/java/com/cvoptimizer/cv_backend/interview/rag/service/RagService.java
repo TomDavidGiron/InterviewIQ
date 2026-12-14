@@ -5,6 +5,7 @@ import com.cvoptimizer.cv_backend.interview.rag.model.KnowledgeChunk;
 import com.cvoptimizer.cv_backend.interview.rag.repository.KnowledgeChunkVectorRepository;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
@@ -21,15 +22,18 @@ public class RagService {
     private final EmbeddingService embeddingService;
     private final KnowledgeChunkVectorRepository repository;
     private final RagProperties ragProperties;
+    private final LlmChunkReranker reranker;
 
     public RagService(
             EmbeddingService embeddingService,
             KnowledgeChunkVectorRepository repository,
-            RagProperties ragProperties
+            RagProperties ragProperties,
+            LlmChunkReranker reranker
     ) {
         this.embeddingService = embeddingService;
         this.repository = repository;
         this.ragProperties = ragProperties;
+        this.reranker = reranker;
     }
 
     public List<KnowledgeChunk> retrieveRelevantChunks(String query, Integer limit) {
@@ -37,9 +41,14 @@ public class RagService {
     }
 
     /**
-     * Returns up to {@code limit} chunks similar to the query, dropping any below the configured
-     * similarity floor (so unrelated notes are never injected into a prompt) and ranking chunks
-     * tagged with one of {@code preferredTags} ahead of equally relevant chunks from other topics.
+     * Returns up to {@code limit} chunks relevant to the query:
+     * <ol>
+     *   <li>vector search (pgvector cosine similarity), plus full-text search when hybrid is enabled,
+     *       merged with reciprocal rank fusion;</li>
+     *   <li>chunks below the similarity floor are dropped, so unrelated notes never reach a prompt;</li>
+     *   <li>the top {@code rag.rerank-candidates} are regraded by an LLM when reranking is enabled;</li>
+     *   <li>chunks tagged with one of {@code preferredTags} move ahead of chunks from other topics.</li>
+     * </ol>
      */
     public List<KnowledgeChunk> retrieveRelevantChunks(String query, Collection<String> preferredTags, Integer limit) {
         if (query == null || query.isBlank()) {
@@ -55,15 +64,36 @@ public class RagService {
                 ? ragProperties.getSearchDefaultLimit()
                 : limit;
 
+        boolean rerank = ragProperties.isRerankEnabled() && reranker.isAvailable();
+        int poolSize = actualLimit * CANDIDATE_MULTIPLIER;
+        if (rerank) {
+            poolSize = Math.max(poolSize, ragProperties.getRerankCandidates());
+        }
+
         float[] embedding = embeddingService.embed(query);
-        List<KnowledgeChunk> candidates = repository.searchSimilar(embedding, actualLimit * CANDIDATE_MULTIPLIER);
+        List<KnowledgeChunk> candidates = repository.searchSimilar(embedding, poolSize);
+        if (ragProperties.isHybridEnabled()) {
+            List<KnowledgeChunk> keywordHits = repository.searchFullText(
+                    ReciprocalRankFusion.toOrTsQuery(query), embedding, poolSize);
+            candidates = ReciprocalRankFusion.fuse(List.of(candidates, keywordHits), ReciprocalRankFusion.DEFAULT_K);
+        }
+
+        double minSimilarity = ragProperties.getSearchMinSimilarity();
+        List<KnowledgeChunk> ranked = candidates.stream()
+                .filter(chunk -> chunk.getSimilarity() >= minSimilarity)
+                .limit(poolSize)
+                .toList();
+
+        if (rerank) {
+            int rerankCount = Math.min(ranked.size(), ragProperties.getRerankCandidates());
+            List<KnowledgeChunk> reranked = new ArrayList<>(reranker.rerank(query, ranked.subList(0, rerankCount)));
+            reranked.addAll(ranked.subList(rerankCount, ranked.size()));
+            ranked = reranked;
+        }
 
         Set<String> tags = normalize(preferredTags);
-        double minSimilarity = ragProperties.getSearchMinSimilarity();
-
-        return candidates.stream()
-                .filter(chunk -> chunk.getSimilarity() >= minSimilarity)
-                // stable sort: keeps similarity order within the on-topic and off-topic groups
+        return ranked.stream()
+                // stable sort: keeps the ranking order within the on-topic and off-topic groups
                 .sorted(Comparator.comparing((KnowledgeChunk chunk) -> !matchesAny(chunk, tags)))
                 .limit(actualLimit)
                 .toList();

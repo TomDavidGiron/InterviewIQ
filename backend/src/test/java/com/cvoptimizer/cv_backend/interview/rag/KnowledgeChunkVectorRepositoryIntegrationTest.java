@@ -56,6 +56,29 @@ class KnowledgeChunkVectorRepositoryIntegrationTest {
         assertThat(repository.findIndexState(SOURCE_TYPE)).containsOnlyKeys("test:indexes");
     }
 
+    @Test
+    void searchFullText_matchesStemmedWordsAndRanksHeadingMatchesFirst() {
+        repository.upsertChunk("test:body", "SQL — Joins\n\nA join can use an index on the joined column.", "sql",
+                List.of("sql"), "test", SOURCE_TYPE, "{}", "h1", "model-a", vector(0f, 1f));
+        repository.upsertChunk("test:heading", "SQL — Indexes\n\nA B-tree speeds up lookups.", "sql",
+                List.of("sql"), "test", SOURCE_TYPE, "{}", "h2", "model-a", vector(1f, 0f));
+        repository.upsertChunk("test:other", "CSS — Flexbox\n\nFlex items grow and shrink.", "css",
+                List.of("css"), "test", SOURCE_TYPE, "{}", "h3", "model-a", vector(0f, 1f));
+
+        // "indexing" stems to the same lexeme as "Indexes" and "index"; "the" is a stop word
+        List<KnowledgeChunk> results = repository.searchFullText("the | indexing", vector(1f, 0f), 10);
+
+        assertThat(results).extracting(KnowledgeChunk::getChunkKey).containsExactly("test:heading", "test:body");
+        // similarity is the cosine similarity to the query embedding, as in searchSimilar
+        assertThat(results.get(0).getSimilarity()).isGreaterThan(0.99);
+        assertThat(results.get(1).getSimilarity()).isLessThan(0.01);
+    }
+
+    @Test
+    void searchFullText_blankQueryReturnsNothing() {
+        assertThat(repository.searchFullText("", vector(1f, 0f), 10)).isEmpty();
+    }
+
     private float[] vector(float first, float second) {
         float[] v = new float[1536];
         v[0] = first;
