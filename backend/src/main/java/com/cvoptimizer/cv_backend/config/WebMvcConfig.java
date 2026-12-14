@@ -36,6 +36,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
                         "/api/interview/*/answer",
                         "/api/interview/*/summary",
                         "/api/interview/job-specific",
+                        "/api/interview/transcribe",
                         "/api/scrape",
                         "/api/scrape/*",
                         "/api/image-upload"

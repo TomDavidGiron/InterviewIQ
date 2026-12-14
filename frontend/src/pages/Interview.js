@@ -5,6 +5,7 @@ import {
   Container, LinearProgress, TextField, Typography
 } from "@mui/material";
 import { submitAnswer } from "../api/interviewApi";
+import VoiceRecordButton, { isVoiceInputSupported } from "../components/VoiceRecordButton";
 
 const TOTAL_FALLBACK = 10;
 
@@ -32,6 +33,7 @@ export default function Interview() {
   const [lastFeedback, setLastFeedback] = useState(null);
   const [loading, setLoading] = useState(false);
   const [pageError, setPageError] = useState("");
+  const [voiceBusy, setVoiceBusy] = useState(false);
 
   useEffect(() => { if (!sessionId) navigate("/"); }, [sessionId, navigate]);
   useEffect(() => {
@@ -47,6 +49,11 @@ export default function Interview() {
   const progressValue = useMemo(() =>
     totalQuestions ? Math.min(100, (questionIndex / totalQuestions) * 100) : 0,
     [questionIndex, totalQuestions]);
+
+  // Spoken text is added after anything already typed, so an answer can be built up in parts
+  const appendTranscript = (text) => {
+    setAnswerText(prev => (prev.trim() ? `${prev.trimEnd()} ${text}` : text));
+  };
 
   const handleSubmit = async (skip = false) => {
     if (!sessionId) return;
@@ -209,17 +216,27 @@ export default function Interview() {
 
         <Box sx={{ display: "flex", gap: 1.5, mt: 2 }}>
           <Button
-            variant="contained" onClick={() => handleSubmit(false)} disabled={loading}
+            variant="contained" onClick={() => handleSubmit(false)} disabled={loading || voiceBusy}
             sx={{
               px: 3, background: "#3b82f6",
               "&:hover": { background: "#4f9cff" },
             }}>
             {loading ? <CircularProgress size={20} color="inherit" /> : "Submit"}
           </Button>
-          <Button variant="outlined" onClick={() => handleSubmit(true)} disabled={loading}
+          <Button variant="outlined" onClick={() => handleSubmit(true)} disabled={loading || voiceBusy}
             sx={{ color: "text.secondary", borderColor: "#333" }}>
             Skip
           </Button>
+          {qType === "OPEN" && isVoiceInputSupported() && (
+            <VoiceRecordButton
+              key={currentQuestion?.id}
+              questionText={currentQuestion?.text}
+              disabled={loading}
+              onTranscript={appendTranscript}
+              onError={setPageError}
+              onBusyChange={setVoiceBusy}
+            />
+          )}
         </Box>
       </Box>
 
