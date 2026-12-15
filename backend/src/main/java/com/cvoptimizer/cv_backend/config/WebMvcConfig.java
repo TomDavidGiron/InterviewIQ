@@ -39,7 +39,8 @@ public class WebMvcConfig implements WebMvcConfigurer {
                         "/api/interview/transcribe",
                         "/api/scrape",
                         "/api/scrape/*",
-                        "/api/image-upload"
+                        "/api/image-upload",
+                        "/api/admin/*" // makes guessing the admin token impractical
                 );
     }
 }
