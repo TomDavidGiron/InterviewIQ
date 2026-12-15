@@ -32,8 +32,8 @@ public class DailyUsageLimits {
     private LocalDate day;
 
     @Autowired
-    public DailyUsageLimits(@Value("${app.limits.daily-interviews:100}") int interviewLimit,
-                            @Value("${app.limits.daily-transcriptions:500}") int transcriptionLimit) {
+    public DailyUsageLimits(@Value("${app.limits.daily-interviews:50}") int interviewLimit,
+                            @Value("${app.limits.daily-transcriptions:200}") int transcriptionLimit) {
         this(interviewLimit, transcriptionLimit, Clock.systemUTC());
     }
 
