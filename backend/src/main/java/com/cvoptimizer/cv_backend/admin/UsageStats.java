@@ -17,9 +17,13 @@ public record UsageStats(
         Window last30Days,
         Instant firstInterview,
         Instant lastInterview,
-        List<Day> perDay
+        List<Day> perDay,
+        Today today
 ) {
     public record Window(long interviews, long visitors) {}
 
     public record Day(LocalDate day, long interviews, long visitors) {}
+
+    /** Today's use of the daily cost caps (UTC day; a limit of 0 means no cap). */
+    public record Today(int interviews, int interviewLimit, int transcriptions, int transcriptionLimit) {}
 }

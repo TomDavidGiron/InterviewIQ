@@ -1,5 +1,6 @@
 package com.cvoptimizer.cv_backend.admin;
 
+import com.cvoptimizer.cv_backend.config.DailyUsageLimits;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -28,17 +29,21 @@ public class UsageStatsService {
 
     private final NamedParameterJdbcTemplate jdbc;
     private final List<String> excludedUserIds;
+    private final DailyUsageLimits dailyLimits;
     private final Clock clock;
 
     @Autowired
     public UsageStatsService(NamedParameterJdbcTemplate jdbc,
-                             @Value("${app.admin.exclude-user-ids:}") String excludedUserIds) {
-        this(jdbc, parseIds(excludedUserIds), Clock.systemDefaultZone());
+                             @Value("${app.admin.exclude-user-ids:}") String excludedUserIds,
+                             DailyUsageLimits dailyLimits) {
+        this(jdbc, parseIds(excludedUserIds), dailyLimits, Clock.systemDefaultZone());
     }
 
-    UsageStatsService(NamedParameterJdbcTemplate jdbc, List<String> excludedUserIds, Clock clock) {
+    UsageStatsService(NamedParameterJdbcTemplate jdbc, List<String> excludedUserIds,
+                      DailyUsageLimits dailyLimits, Clock clock) {
         this.jdbc = jdbc;
         this.excludedUserIds = List.copyOf(excludedUserIds);
+        this.dailyLimits = dailyLimits;
         this.clock = clock;
     }
 
@@ -102,7 +107,15 @@ public class UsageStatsService {
                 new UsageStats.Window(count(totals, "interviews30"), count(totals, "visitors30")),
                 instant(totals.get("first_at")),
                 instant(totals.get("last_at")),
-                perDay);
+                perDay,
+                today());
+    }
+
+    private UsageStats.Today today() {
+        Map<DailyUsageLimits.Kind, DailyUsageLimits.Usage> usage = dailyLimits.today();
+        DailyUsageLimits.Usage interviews = usage.get(DailyUsageLimits.Kind.INTERVIEW);
+        DailyUsageLimits.Usage transcriptions = usage.get(DailyUsageLimits.Kind.TRANSCRIPTION);
+        return new UsageStats.Today(interviews.used(), interviews.limit(), transcriptions.used(), transcriptions.limit());
     }
 
     static List<String> parseIds(String csv) {

@@ -97,8 +97,9 @@ export default function Home() {
       const { sessionId, firstQuestion } = response || {};
       if (!sessionId) { setPageError("No session returned. Try again."); return; }
       navigate(`/interview/${sessionId}`, { state: { sessionId, firstQuestion } });
-    } catch {
-      setPageError("Failed to start session. Check backend connection.");
+    } catch (err) {
+      // e.g. the daily demo limit or the per-IP rate limit (429), which explain themselves
+      setPageError(err.response?.data?.error || "Failed to start session. Check backend connection.");
     } finally {
       setStartLoading(false);
     }

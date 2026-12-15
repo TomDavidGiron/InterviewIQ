@@ -51,7 +51,8 @@ class AdminStatsControllerTest {
                 new UsageStats.Window(10, 5),
                 Instant.parse("2026-11-01T10:00:00Z"),
                 Instant.parse("2026-12-15T09:30:00Z"),
-                List.of(new UsageStats.Day(LocalDate.of(2026, 12, 15), 2, 1))));
+                List.of(new UsageStats.Day(LocalDate.of(2026, 12, 15), 2, 1)),
+                new UsageStats.Today(3, 100, 7, 500)));
 
         mvc("s3cret-token").perform(get("/api/admin/stats").header("X-Admin-Token", "s3cret-token"))
                 .andExpect(status().isOk())
@@ -62,6 +63,8 @@ class AdminStatsControllerTest {
                 .andExpect(jsonPath("$.returningVisitors").value(2))
                 .andExpect(jsonPath("$.last7Days.interviews").value(4))
                 .andExpect(jsonPath("$.last30Days.visitors").value(5))
-                .andExpect(jsonPath("$.perDay[0].interviews").value(2));
+                .andExpect(jsonPath("$.perDay[0].interviews").value(2))
+                .andExpect(jsonPath("$.today.interviews").value(3))
+                .andExpect(jsonPath("$.today.interviewLimit").value(100));
     }
 }

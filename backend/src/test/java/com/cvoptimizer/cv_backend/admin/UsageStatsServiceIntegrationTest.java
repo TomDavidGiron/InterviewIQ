@@ -1,6 +1,7 @@
 package com.cvoptimizer.cv_backend.admin;
 
 import com.cvoptimizer.cv_backend.TestcontainersConfiguration;
+import com.cvoptimizer.cv_backend.config.DailyUsageLimits;
 import com.cvoptimizer.cv_backend.interview.persistence.entity.InterviewSessionEntity;
 import com.cvoptimizer.cv_backend.interview.persistence.entity.InterviewSessionEntity.SessionStatus;
 import com.cvoptimizer.cv_backend.interview.persistence.repo.InterviewSessionRepository;
@@ -42,11 +43,13 @@ class UsageStatsServiceIntegrationTest {
 
     @Test
     void countsInterviewsVisitorsAndDaysAndLeavesOutTheOwner() {
+        DailyUsageLimits limits = new DailyUsageLimits(100, 500);
+        limits.tryAcquire(DailyUsageLimits.Kind.INTERVIEW);
         String alice = "test-alice-" + UUID.randomUUID();
         String bob = "test-bob-" + UUID.randomUUID();
         String owner = "test-owner-" + UUID.randomUUID();
         Instant now = Instant.now();
-        UsageStatsService service = new UsageStatsService(jdbc, List.of(owner), Clock.systemDefaultZone());
+        UsageStatsService service = new UsageStatsService(jdbc, List.of(owner), limits, Clock.systemDefaultZone());
 
         // Other tests may leave sessions in the shared database, so compare against the numbers before
         UsageStats before = service.stats();
@@ -71,6 +74,7 @@ class UsageStatsServiceIntegrationTest {
         assertThat(after.perDay().get(0).day()).isEqualTo(LocalDate.now());
         assertThat(totalPerDay(after) - totalPerDay(before)).isEqualTo(3);
         assertThat(after.lastInterview()).isNotNull();
+        assertThat(after.today()).isEqualTo(new UsageStats.Today(1, 100, 0, 500));
     }
 
     @Test
