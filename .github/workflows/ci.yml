@@ -32,8 +32,9 @@ jobs:
     name: Evals (retrieval + LLM judge)
     runs-on: ubuntu-latest
     needs: test
-    # Evals call OpenAI and need the OPENAI_API_KEY secret, which pull requests from forks don't get
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # Evals call OpenAI (they cost money and need the OPENAI_API_KEY secret), so they run only when started
+    # by hand: Actions tab -> CI -> Run workflow. Pushes and pull requests run just the regular tests.
+    if: github.event_name == 'workflow_dispatch'
     # 169 gold queries x 4 modes with LLM reranking take about 35 minutes
     timeout-minutes: 60
 
