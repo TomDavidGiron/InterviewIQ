@@ -934,6 +934,10 @@ public class InterviewEngineService {
             return "go-backend";
         }
 
+        if (lower.contains("machine learning") || lower.contains("deep learning")) {
+            return "ml-engineer";
+        }
+
         if (lower.contains("python")) {
             return "python-backend";
         }

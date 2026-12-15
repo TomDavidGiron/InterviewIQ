@@ -5,26 +5,48 @@ import com.cvoptimizer.cv_backend.interview.model.QuestionType;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Service
 public class QuestionSelectorService {
 
+    // A question that names a term from the posting (e.g. "cross-validation") beats one that only shares a tag
+    private static final int POSTING_TERM_WEIGHT = 3;
+    private static final int MAX_COUNTED_POSTING_TERMS = 3;
+
     public List<InterviewQuestion> selectQuestions(Set<String> jobSkills,
                                                    List<InterviewQuestion> bank,
                                                    int n) {
+        return selectQuestions(jobSkills, bank, n, Set.of());
+    }
+
+    /**
+     * @param jobSkills    tags to cover, most important first
+     * @param postingTerms phrases found in the job posting; questions whose text uses them rank higher
+     */
+    public List<InterviewQuestion> selectQuestions(Set<String> jobSkills,
+                                                   List<InterviewQuestion> bank,
+                                                   int n,
+                                                   Set<String> postingTerms) {
 
         if (bank == null || bank.isEmpty() || n <= 0) {
             return List.of();
         }
 
         Set<String> safeSkills = normalizeSkills(jobSkills);
+        List<Pattern> termPatterns = termPatterns(postingTerms);
 
         List<InterviewQuestion> shuffled = new ArrayList<>(bank);
         Collections.shuffle(shuffled);
 
+        Map<InterviewQuestion, Integer> scores = new IdentityHashMap<>();
+        for (InterviewQuestion q : shuffled) {
+            scores.put(q, score(q, safeSkills, termPatterns));
+        }
+
         List<InterviewQuestion> ranked = shuffled.stream()
-                .sorted((a, b) -> Integer.compare(score(b, safeSkills), score(a, safeSkills)))
+                .sorted((a, b) -> Integer.compare(scores.get(b), scores.get(a)))
                 .collect(Collectors.toList());
 
         if (ranked.size() <= n) {
@@ -51,12 +73,18 @@ public class QuestionSelectorService {
             }
         }
 
-        // 2) try to cover as many different matched skills as possible
+        // 2) try to cover as many different matched skills as possible: a skill that an
+        // already-picked question tests does not get a second question here
         for (String skill : safeSkills) {
             if (result.size() >= n) {
                 break;
             }
+            if (coveredSkills.contains(skill)) {
+                continue;
+            }
 
+            // The best-scoring question for this skill. "ranked" was shuffled before sorting, so equally
+            // good questions take turns and a repeated interview is not identical.
             InterviewQuestion bestForSkill = ranked.stream()
                     .filter(q -> q.getTags() != null && q.getTags().stream()
                             .anyMatch(t -> t != null && t.equalsIgnoreCase(skill)))
@@ -66,7 +94,11 @@ public class QuestionSelectorService {
 
             if (bestForSkill != null) {
                 addIfNotExists(result, addedKeys, bestForSkill);
-                coveredSkills.add(skill);
+                for (String tag : bestForSkill.getTags()) {
+                    if (tag != null && safeSkills.contains(tag.toLowerCase())) {
+                        coveredSkills.add(tag.toLowerCase());
+                    }
+                }
             }
         }
 
@@ -81,7 +113,7 @@ public class QuestionSelectorService {
         return result.size() > n ? result.subList(0, n) : result;
     }
 
-    private int score(InterviewQuestion q, Set<String> jobSkills) {
+    private int score(InterviewQuestion q, Set<String> jobSkills, List<Pattern> termPatterns) {
         if (q == null) {
             return 0;
         }
@@ -94,10 +126,22 @@ public class QuestionSelectorService {
 
         if (q.getTags() != null && jobSkills != null) {
             for (String tag : q.getTags()) {
-                if (tag != null && jobSkills.contains(tag.toLowerCase())) {
+                if (tag == null) {
+                    continue;
+                }
+                if (jobSkills.contains(tag.toLowerCase())) {
                     score += 5;
+                } else if (!jobSkills.isEmpty()) {
+                    // Also about something the job does not ask for (e.g. an SQL question on Hibernate)
+                    score -= 1;
                 }
             }
+        }
+
+        if (!termPatterns.isEmpty() && q.getText() != null) {
+            String text = q.getText().toLowerCase(Locale.ROOT);
+            long termsUsed = termPatterns.stream().filter(p -> p.matcher(text).find()).count();
+            score += (int) Math.min(termsUsed, MAX_COUNTED_POSTING_TERMS) * POSTING_TERM_WEIGHT;
         }
 
         if (q.getType() == QuestionType.CODE) {
@@ -112,15 +156,18 @@ public class QuestionSelectorService {
     }
 
     private InterviewQuestion pickFirstByType(List<InterviewQuestion> list, QuestionType type, Set<String> jobSkills) {
-        if (jobSkills != null && !jobSkills.isEmpty()) {
-            InterviewQuestion matched = list.stream()
-                    .filter(q -> q != null && q.getType() == type)
-                    .filter(q -> q.getTags() != null && q.getTags().stream()
-                            .anyMatch(t -> t != null && jobSkills.contains(t.toLowerCase())))
-                    .findFirst()
-                    .orElse(null);
-            if (matched != null) {
-                return matched;
+        // Skills arrive in priority order, so the first skill that has a question of this type wins
+        if (jobSkills != null) {
+            for (String skill : jobSkills) {
+                InterviewQuestion matched = list.stream()
+                        .filter(q -> q != null && q.getType() == type)
+                        .filter(q -> q.getTags() != null && q.getTags().stream()
+                                .anyMatch(t -> t != null && t.equalsIgnoreCase(skill)))
+                        .findFirst()
+                        .orElse(null);
+                if (matched != null) {
+                    return matched;
+                }
             }
         }
 
@@ -143,6 +190,20 @@ public class QuestionSelectorService {
         if (addedKeys.add(key)) {
             result.add(q);
         }
+    }
+
+    private List<Pattern> termPatterns(Set<String> terms) {
+        if (terms == null || terms.isEmpty()) {
+            return List.of();
+        }
+        List<Pattern> patterns = new ArrayList<>();
+        for (String term : terms) {
+            if (term != null && term.trim().length() >= 3) {
+                patterns.add(Pattern.compile("(?<![a-z0-9])" + Pattern.quote(term.trim().toLowerCase(Locale.ROOT))
+                        + "(?![a-z0-9])"));
+            }
+        }
+        return patterns;
     }
 
     private Set<String> normalizeSkills(Set<String> skills) {

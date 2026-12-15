@@ -62,10 +62,19 @@ public class JobSpecificInterviewPlannerService {
 
         List<InterviewQuestion> questionBank = questionBankService.getAllFromDatabase();
 
+        // Skills are matched to the bank through their tags ("Machine Learning" -> "ml"), never by name
+        Set<String> targetTags = jobSkillExtractorService.tagsFor(prioritizedSkillSet);
+
+        // Specific posting terms ("cross-validation") favour questions that use them; a term that is
+        // just a tag ("sql") is already counted through the tags
+        Set<String> postingTerms = new LinkedHashSet<>(jobSkillExtractorService.matchedTerms(jobText));
+        postingTerms.removeAll(targetTags);
+
         List<InterviewQuestion> bankQuestions = questionSelectorService.selectQuestions(
-                prioritizedSkillSet,
+                targetTags,
                 questionBank,
-                5
+                5,
+                postingTerms
         );
 
         Set<String> coveredSkills = extractCoveredSkills(bankQuestions, prioritizedSkillSet);
@@ -127,11 +136,12 @@ public class JobSpecificInterviewPlannerService {
                 continue;
             }
 
-            for (String tag : question.getTags()) {
-                for (String prioritizedSkill : prioritizedSkills) {
-                    if (tag != null && prioritizedSkill != null && tag.equalsIgnoreCase(prioritizedSkill)) {
-                        covered.add(prioritizedSkill);
-                    }
+            for (String prioritizedSkill : prioritizedSkills) {
+                Set<String> skillTags = jobSkillExtractorService.tagsFor(List.of(prioritizedSkill));
+                boolean testsSkill = question.getTags().stream()
+                        .anyMatch(tag -> tag != null && skillTags.contains(tag.toLowerCase()));
+                if (testsSkill) {
+                    covered.add(prioritizedSkill);
                 }
             }
         }
