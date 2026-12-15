@@ -10,7 +10,7 @@ public class RagProperties {
     private int embeddingDimension = 1536;
     private int searchDefaultLimit = 5;
     // Cosine similarity floor; text-embedding-3-small scores unrelated text roughly 0.0–0.25
-    private double searchMinSimilarity = 0.30;
+    private double searchMinSimilarity = 0.25;
     private boolean bootstrapEnabled = true;
     // Hybrid retrieval: merge pgvector similarity with Postgres full-text search (RRF)
     private boolean hybridEnabled = true;

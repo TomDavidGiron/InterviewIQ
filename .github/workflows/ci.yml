@@ -34,7 +34,8 @@ jobs:
     needs: test
     # Evals call OpenAI and need the OPENAI_API_KEY secret, which pull requests from forks don't get
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    timeout-minutes: 20
+    # 169 gold queries x 4 modes with LLM reranking take about 35 minutes
+    timeout-minutes: 60
 
     steps:
       - uses: actions/checkout@v4

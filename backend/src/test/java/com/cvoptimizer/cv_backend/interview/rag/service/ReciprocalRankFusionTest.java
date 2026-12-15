@@ -33,6 +33,13 @@ class ReciprocalRankFusionTest {
     }
 
     @Test
+    void toAndTsQuery_requiresEveryTerm() {
+        assertThat(ReciprocalRankFusion.toAndTsQuery("Temporal dead zone?")).isEqualTo("temporal & dead & zone");
+        assertThat(ReciprocalRankFusion.toAndTsQuery("index")).isEqualTo("index");
+        assertThat(ReciprocalRankFusion.toAndTsQuery(null)).isEmpty();
+    }
+
+    @Test
     void toOrTsQuery_dropsDuplicatesAndHandlesNull() {
         assertThat(ReciprocalRankFusion.toOrTsQuery("index INDEX index")).isEqualTo("index");
         assertThat(ReciprocalRankFusion.toOrTsQuery(null)).isEmpty();

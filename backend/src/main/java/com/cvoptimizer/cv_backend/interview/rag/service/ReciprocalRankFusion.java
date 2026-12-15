@@ -9,6 +9,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -48,14 +49,21 @@ public final class ReciprocalRankFusion {
      * are kept, so user text can never inject tsquery operators; Postgres drops English stop words.
      */
     public static String toOrTsQuery(String text) {
+        return String.join(" | ", queryTerms(text));
+    }
+
+    /** The same terms joined with AND: matches only chunks that contain every term. */
+    public static String toAndTsQuery(String text) {
+        return String.join(" & ", queryTerms(text));
+    }
+
+    private static Set<String> queryTerms(String text) {
         if (text == null) {
-            return "";
+            return Set.of();
         }
         return Arrays.stream(text.toLowerCase(Locale.ROOT).split("[^a-z0-9]+"))
                 .filter(token -> token.length() > 1)
-                .collect(Collectors.toCollection(LinkedHashSet::new))
-                .stream()
-                .collect(Collectors.joining(" | "));
+                .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
     private static String identity(KnowledgeChunk chunk) {

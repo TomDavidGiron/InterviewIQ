@@ -138,6 +138,7 @@ class RagServiceTest {
                 chunk("vector-only", 0.70, "sql"), chunk("shared", 0.65, "sql")));
         when(repository.searchFullText("composite | index", embedding, 9)).thenReturn(List.of(
                 chunk("keyword-only", 0.50, "sql"), chunk("shared", 0.65, "sql")));
+        when(repository.searchFullText("composite & index", embedding, 9)).thenReturn(List.of());
 
         List<KnowledgeChunk> result = service.retrieveRelevantChunks("composite index", 3);
 
@@ -157,6 +158,25 @@ class RagServiceTest {
         List<KnowledgeChunk> result = service.retrieveRelevantChunks("index", 3);
 
         assertThat(result).extracting(KnowledgeChunk::getContent).containsExactly("relevant");
+    }
+
+    @Test
+    void hybrid_chunkContainingEveryQueryTermPassesTheFloor() {
+        when(embeddingService.isConfigured()).thenReturn(true);
+        when(ragProperties.isHybridEnabled()).thenReturn(true);
+        when(ragProperties.getSearchMinSimilarity()).thenReturn(0.25);
+        float[] embedding = new float[]{0.1f};
+        when(embeddingService.embed(any())).thenReturn(embedding);
+        KnowledgeChunk exact = keyedChunk("note:javascript:var-let-and-const", 0.11);
+        KnowledgeChunk partial = keyedChunk("note:sql:isolation-levels", 0.12);
+        when(repository.searchSimilar(any(), anyInt())).thenReturn(List.of());
+        // "temporal dead zone" embeds poorly (0.11), but one chunk contains all three terms
+        when(repository.searchFullText(eq("temporal | dead | zone"), any(), anyInt())).thenReturn(List.of(exact, partial));
+        when(repository.searchFullText(eq("temporal & dead & zone"), any(), anyInt())).thenReturn(List.of(exact));
+
+        List<KnowledgeChunk> result = service.retrieveRelevantChunks("temporal dead zone", 3);
+
+        assertThat(result).extracting(KnowledgeChunk::getChunkKey).containsExactly("note:javascript:var-let-and-const");
     }
 
     @Test
@@ -185,6 +205,12 @@ class RagServiceTest {
 
         assertThat(service.retrieveRelevantChunks("q", 2)).extracting(KnowledgeChunk::getContent).containsExactly("a");
         verify(reranker, never()).rerank(any(), any());
+    }
+
+    private KnowledgeChunk keyedChunk(String key, double similarity) {
+        KnowledgeChunk chunk = chunk(key, similarity, "any");
+        chunk.setChunkKey(key);
+        return chunk;
     }
 
     private KnowledgeChunk chunk(String content, double similarity, String tag) {

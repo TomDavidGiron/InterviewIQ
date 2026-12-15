@@ -19,8 +19,10 @@ class KnowledgeNoteLoaderTest {
         List<KnowledgeNote> notes = loader.loadAll();
 
         Set<String> topics = notes.stream().map(KnowledgeNote::topic).collect(Collectors.toSet());
-        assertThat(topics).containsExactlyInAnyOrder("rest-api", "java", "spring", "sql", "concurrency");
-        assertThat(notes).hasSizeGreaterThan(50);
+        assertThat(topics).containsExactlyInAnyOrder("rest-api", "java", "spring", "sql", "concurrency",
+                "javascript", "frontend", "ml", "deep learning", "python", "security", "testing", "system design");
+        assertThat(notes).hasSizeGreaterThan(180);
+        assertThat(notes).extracting(KnowledgeNote::chunkKey).doesNotHaveDuplicates();
 
         for (KnowledgeNote note : notes) {
             assertThat(note.tags()).as(note.chunkKey()).isNotEmpty();

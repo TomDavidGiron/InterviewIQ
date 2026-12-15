@@ -40,8 +40,15 @@ class RetrievalMetricsTest {
         assertThat(gold.queries()).extracting(RetrievalGoldSet.Query::id).doesNotHaveDuplicates();
         for (RetrievalGoldSet.Query query : gold.queries()) {
             assertThat(query.query()).as(query.id()).isNotBlank();
-            assertThat(query.kind()).as(query.id()).isIn("bank", "paraphrase", "keyword");
-            assertThat(query.relevant()).as(query.id()).isNotEmpty();
+            assertThat(query.kind()).as(query.id()).isIn(RetrievalGoldSet.KINDS);
+            if (query.outOfScope()) {
+                assertThat(query.relevant()).as(query.id()).isEmpty();
+            } else {
+                assertThat(query.relevant()).as(query.id()).isNotEmpty();
+            }
+            if (query.kind().equals("multi")) {
+                assertThat(query.relevant()).as(query.id() + " needs at least two notes").hasSizeGreaterThanOrEqualTo(2);
+            }
             assertThat(chunkKeys).as("chunk ids of " + query.id()).containsAll(query.relevant());
         }
     }

@@ -10,6 +10,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -72,15 +73,21 @@ public class RagService {
 
         float[] embedding = embeddingService.embed(query);
         List<KnowledgeChunk> candidates = repository.searchSimilar(embedding, poolSize);
+        Set<String> allTermMatches = Set.of();
         if (ragProperties.isHybridEnabled()) {
             List<KnowledgeChunk> keywordHits = repository.searchFullText(
                     ReciprocalRankFusion.toOrTsQuery(query), embedding, poolSize);
             candidates = ReciprocalRankFusion.fuse(List.of(candidates, keywordHits), ReciprocalRankFusion.DEFAULT_K);
+            allTermMatches = allTermMatches(query, embedding, poolSize);
         }
 
+        // The floor drops weak semantic matches. A chunk containing every term of the query passes anyway:
+        // short keyword queries ("temporal dead zone") embed poorly, yet such an exact match is strong evidence.
         double minSimilarity = ragProperties.getSearchMinSimilarity();
+        Set<String> exactMatches = allTermMatches;
         List<KnowledgeChunk> ranked = candidates.stream()
-                .filter(chunk -> chunk.getSimilarity() >= minSimilarity)
+                .filter(chunk -> chunk.getSimilarity() >= minSimilarity
+                        || (chunk.getChunkKey() != null && exactMatches.contains(chunk.getChunkKey())))
                 .limit(poolSize)
                 .toList();
 
@@ -97,6 +104,18 @@ public class RagService {
                 .sorted(Comparator.comparing((KnowledgeChunk chunk) -> !matchesAny(chunk, tags)))
                 .limit(actualLimit)
                 .toList();
+    }
+
+    /** Keys of chunks that contain every term of a query with at least two terms. */
+    private Set<String> allTermMatches(String query, float[] embedding, int limit) {
+        String andQuery = ReciprocalRankFusion.toAndTsQuery(query);
+        if (!andQuery.contains("&")) {
+            return Set.of();
+        }
+        return repository.searchFullText(andQuery, embedding, limit).stream()
+                .map(KnowledgeChunk::getChunkKey)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
     }
 
     public List<String> retrieveContext(String query, Integer limit) {
