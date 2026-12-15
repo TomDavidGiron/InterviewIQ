@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Button, CircularProgress } from "@mui/material";
 import { transcribeAudio } from "../api/interviewApi";
+import { hasSpeech, startLevelMeter } from "../utils/speechDetector";
 
 const MAX_SECONDS = 180;
 
@@ -25,12 +26,14 @@ function formatTime(seconds) {
  * Records a spoken answer, sends it for transcription and hands the text to onTranscript.
  * States: idle -> recording -> transcribing -> idle.
  */
-export default function VoiceRecordButton({ questionText, disabled, onTranscript, onError, onBusyChange }) {
+export default function VoiceRecordButton({ disabled, onTranscript, onError, onBusyChange }) {
   const [state, setState] = useState("idle");
   const [seconds, setSeconds] = useState(0);
+  const [level, setLevel] = useState(0);
   const recorderRef = useRef(null);
   const streamRef = useRef(null);
   const timerRef = useRef(null);
+  const meterRef = useRef(null);
   // A transcript that arrives after the user moved on must not land in the next question's answer
   const activeRef = useRef(true);
 
@@ -40,6 +43,8 @@ export default function VoiceRecordButton({ questionText, disabled, onTranscript
 
   const releaseMicrophone = () => {
     clearInterval(timerRef.current);
+    meterRef.current?.stop();
+    meterRef.current = null;
     streamRef.current?.getTracks().forEach(track => track.stop());
     streamRef.current = null;
   };
@@ -56,10 +61,10 @@ export default function VoiceRecordButton({ questionText, disabled, onTranscript
     releaseMicrophone();
   }, []);
 
-  const sendForTranscription = async (blob) => {
+  const sendForTranscription = async (blob, durationMs) => {
     setState("transcribing");
     try {
-      const text = await transcribeAudio(blob, questionText);
+      const text = await transcribeAudio(blob, durationMs);
       if (!activeRef.current) return;
       if (text && text.trim()) {
         onTranscript(text.trim());
@@ -89,6 +94,8 @@ export default function VoiceRecordButton({ questionText, disabled, onTranscript
     const chunks = [];
     recorder.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
     recorder.onstop = () => {
+      const meter = meterRef.current;
+      const durationMs = Date.now() - startedAt;
       releaseMicrophone();
       const blob = new Blob(chunks, { type: recorder.mimeType || mimeType || "audio/webm" });
       if (blob.size === 0) {
@@ -96,15 +103,24 @@ export default function VoiceRecordButton({ questionText, disabled, onTranscript
         onError("The recording was empty. Please try again.");
         return;
       }
-      sendForTranscription(blob);
+      // Silence is never sent: the model would invent text for it, and it would cost a transcription
+      if (meter && !hasSpeech(meter.levels, durationMs)) {
+        setState("idle");
+        onError("No speech detected. Try again a bit closer to the microphone.");
+        return;
+      }
+      sendForTranscription(blob, durationMs);
     };
 
     streamRef.current = stream;
     recorderRef.current = recorder;
+    // Without Web Audio (very old browsers) the meter is null and the recording is sent unchecked
+    meterRef.current = startLevelMeter(stream, setLevel);
+    const startedAt = Date.now();
     recorder.start();
     setSeconds(0);
+    setLevel(0);
     setState("recording");
-    const startedAt = Date.now();
     timerRef.current = setInterval(() => {
       const elapsed = Math.floor((Date.now() - startedAt) / 1000);
       setSeconds(elapsed);
@@ -131,8 +147,14 @@ export default function VoiceRecordButton({ questionText, disabled, onTranscript
   if (state === "recording") {
     return (
       <Button variant="contained" onClick={stopRecording}
-        sx={{ background: "#ff4d6a", "&:hover": { background: "#ff6b83" }, fontFamily: "monospace" }}>
+        sx={{ background: "#ff4d6a", "&:hover": { background: "#ff6b83" }, fontFamily: "monospace",
+          position: "relative", overflow: "hidden" }}>
         ■ Stop {formatTime(seconds)}
+        {/* Live microphone level, so the user can see they are being heard */}
+        <span style={{
+          position: "absolute", left: 0, bottom: 0, height: 3, background: "#fff",
+          width: `${Math.min(100, Math.round(level * 400))}%`, transition: "width 100ms linear"
+        }} />
       </Button>
     );
   }

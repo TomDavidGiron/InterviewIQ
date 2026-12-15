@@ -24,12 +24,12 @@ export async function submitAnswer(sessionId, payload) {
 }
 
 // Sends a recorded answer for speech-to-text; the question text helps spell technical terms
-export async function transcribeAudio(audioBlob, questionText) {
+export async function transcribeAudio(audioBlob, durationMs) {
   const formData = new FormData();
   const extension = audioBlob.type.includes("mp4") ? "mp4" : audioBlob.type.includes("ogg") ? "ogg" : "webm";
   formData.append("audio", audioBlob, `answer.${extension}`);
-  if (questionText) {
-    formData.append("question", questionText);
+  if (durationMs) {
+    formData.append("durationMs", String(Math.round(durationMs)));
   }
   const response = await apiClient.post("/api/interview/transcribe", formData, {
     headers: { "Content-Type": "multipart/form-data" }

@@ -37,57 +37,92 @@ class TranscriptionServiceTest {
     }
 
     @Test
-    void sendsTheRecordingWithModelAndQuestionHintAndReturnsTheText() {
+    void sendsTheRecordingWithoutAnyPromptAndReturnsTheText() {
         server.expect(requestTo("https://api.openai.com/v1/audio/transcriptions"))
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(header("Authorization", "Bearer test-key"))
-                .andExpect(content().multipartDataContains(java.util.Map.of(
-                        "model", "gpt-4o-mini-transcribe",
-                        "prompt", "What is a HashMap?")))
+                .andExpect(content().multipartDataContains(java.util.Map.of("model", "gpt-4o-mini-transcribe")))
+                // the question is never sent: the model answered it on silence
+                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("name=\"prompt\""))))
                 // the file name tells OpenAI the format
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("filename=\"answer.webm\"")))
                 .andRespond(withSuccess("{\"text\":\"  A HashMap stores key value pairs.  \"}", MediaType.APPLICATION_JSON));
 
-        String text = service.transcribe(AUDIO, "audio/webm;codecs=opus", "What is a HashMap?");
+        String text = service.transcribe(AUDIO, "audio/webm;codecs=opus", 4_000L);
 
         assertThat(text).isEqualTo("A HashMap stores key value pairs.");
         server.verify();
     }
 
     @Test
-    void silenceThatEchoesTheQuestionIsTranscribedAgainWithoutTheHint() {
-        String question = "What is the difference between PUT and PATCH? When would you use each?";
-        // 1st call (with hint): the model returns the hint itself, as it does on silence
-        server.expect(requestTo("https://api.openai.com/v1/audio/transcriptions"))
-                .andExpect(content().multipartDataContains(java.util.Map.of("prompt", question)))
-                .andRespond(withSuccess("{\"text\":\"" + question + "\"}", MediaType.APPLICATION_JSON));
-        // 2nd call (no hint): silence comes back empty
-        server.expect(requestTo("https://api.openai.com/v1/audio/transcriptions"))
-                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("name=\"prompt\""))))
-                .andRespond(withSuccess("{\"text\":\"\"}", MediaType.APPLICATION_JSON));
-
-        assertThat(service.transcribe(AUDIO, "audio/webm", question)).isEmpty();
-        server.verify();
-    }
-
-    @Test
-    void realAnswerIsKeptWhenItIsNotAnEcho() {
+    void realAnswerIsKept() {
         server.expect(requestTo("https://api.openai.com/v1/audio/transcriptions"))
                 .andRespond(withSuccess("{\"text\":\"PATCH updates part of a resource.\"}", MediaType.APPLICATION_JSON));
 
-        assertThat(service.transcribe(AUDIO, "audio/webm", "What is PATCH?")).isEqualTo("PATCH updates part of a resource.");
+        assertThat(service.transcribe(AUDIO, "audio/webm", 3_000L)).isEqualTo("PATCH updates part of a resource.");
         server.verify();
     }
 
     @Test
-    void isEchoOf_detectsTheHintComingBack() {
-        String question = "What is the difference between PUT and PATCH? When would you use each?";
-        assertThat(TranscriptionService.isEchoOf("What is the difference between PUT and PATCH?", question)).isTrue();
-        assertThat(TranscriptionService.isEchoOf("what is the difference between put and patch when would you use each", question)).isTrue();
-        // a one-word answer that happens to appear in the question is retried without the hint, not dropped
-        assertThat(TranscriptionService.isEchoOf("PATCH", question)).isTrue();
-        assertThat(TranscriptionService.isEchoOf("PUT replaces the whole resource, PATCH changes part of it.", question)).isFalse();
-        assertThat(TranscriptionService.isEchoOf("", question)).isFalse();
+    void madeUpSilencePhraseComesBackEmpty() {
+        server.expect(requestTo("https://api.openai.com/v1/audio/transcriptions"))
+                .andRespond(withSuccess("{\"text\":\"Thanks for watching!\"}", MediaType.APPLICATION_JSON));
+
+        assertThat(service.transcribe(AUDIO, "audio/webm", 3_000L)).isEmpty();
+        server.verify();
+    }
+
+    @Test
+    void isSilencePhrase_onlyMatchesTheWholeTranscript() {
+        assertThat(TranscriptionService.isSilencePhrase("Thank you.")).isTrue();
+        assertThat(TranscriptionService.isSilencePhrase("  you ")).isTrue();
+        assertThat(TranscriptionService.isSilencePhrase("Thank you for watching! Bye!")).isTrue();
+        assertThat(TranscriptionService.isSilencePhrase("Subtitles by the Amara.org community")).isTrue();
+
+        assertThat(TranscriptionService.isSilencePhrase("Thank you. An index speeds up lookups.")).isFalse();
+        assertThat(TranscriptionService.isSilencePhrase("You use PATCH for partial updates.")).isFalse();
+        assertThat(TranscriptionService.isSilencePhrase("")).isFalse();
+    }
+
+    @Test
+    void generatedAnswerInsteadOfATranscriptComesBackEmpty() {
+        // What a silent recording once returned in production: the model answered the question instead
+        String essay = "Designing a Simple File Upload Service\n\n1. **Input Validation**:\n"
+                + "    - **File Type Checking**: Ensure only allowed file types can be uploaded.\n"
+                + "    - **File Size Limitation**: Set a maximum file size.";
+        server.expect(requestTo("https://api.openai.com/v1/audio/transcriptions"))
+                .andRespond(withSuccess("{\"text\":" + quote(essay) + "}", MediaType.APPLICATION_JSON));
+
+        assertThat(service.transcribe(AUDIO, "audio/webm", 4_000L)).isEmpty();
+        server.verify();
+    }
+
+    @Test
+    void couldHaveBeenSpoken_rejectsWrittenTextAndTextTooLongForTheRecording() {
+        String spoken = "I would check the file type and size, store it in S3 and scan it for viruses.";
+        assertThat(TranscriptionService.couldHaveBeenSpoken(spoken, 6_000L)).isTrue();
+        assertThat(TranscriptionService.couldHaveBeenSpoken(spoken, null)).isTrue();
+        assertThat(TranscriptionService.couldHaveBeenSpoken("", 1_000L)).isTrue();
+        // spoken numbers and dashes inside a sentence are fine
+        assertThat(TranscriptionService.couldHaveBeenSpoken("First, validate. 2. Store it - safely.", 5_000L)).isTrue();
+
+        assertThat(TranscriptionService.couldHaveBeenSpoken("Use **S3** for storage.", 5_000L)).isFalse();
+        assertThat(TranscriptionService.couldHaveBeenSpoken("## Storage\nUse S3.", 5_000L)).isFalse();
+        assertThat(TranscriptionService.couldHaveBeenSpoken("Steps:\n1. Validate\n2. Store", 5_000L)).isFalse();
+        assertThat(TranscriptionService.couldHaveBeenSpoken("Steps:\n- validate\n- store", 5_000L)).isFalse();
+
+        // 3 seconds hold at most 3 * 5 + 10 = 25 words
+        String thirtyWords = "word ".repeat(30).trim();
+        assertThat(TranscriptionService.couldHaveBeenSpoken(thirtyWords, 3_000L)).isFalse();
+        assertThat(TranscriptionService.couldHaveBeenSpoken(thirtyWords, 10_000L)).isTrue();
+    }
+
+    private static String quote(String text) {
+        try {
+            return new ObjectMapper().writeValueAsString(text);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     @Test

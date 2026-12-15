@@ -28,13 +28,14 @@ public class TranscriptionController {
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @Operation(summary = "Transcribe a spoken answer",
-            description = "Takes a recorded answer (webm, ogg, mp4, m4a, mp3 or wav, max 10 MB) and returns the text. "
-                    + "The optional question text improves the spelling of technical terms. The audio is not stored.")
+            description = "Takes a recorded answer (webm, ogg, mp4, m4a, mp3 or wav, max 10 MB) and returns the text, "
+                    + "or an empty text when nothing was said. The optional durationMs (the recording's length) lets the "
+                    + "server discard text too long to have been spoken. The audio is not stored.")
     public ResponseEntity<Map<String, String>> transcribe(
             @RequestParam("audio") MultipartFile audio,
-            @RequestParam(value = "question", required = false) String question
+            @RequestParam(value = "durationMs", required = false) Long durationMs
     ) throws IOException {
-        String text = transcriptionService.transcribe(audio.getBytes(), audio.getContentType(), question);
+        String text = transcriptionService.transcribe(audio.getBytes(), audio.getContentType(), durationMs);
         return ResponseEntity.ok(Map.of("text", text));
     }
 

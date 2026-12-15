@@ -17,6 +17,8 @@ import org.springframework.web.client.RestTemplate;
 import java.io.IOException;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Turns a recorded answer into text with OpenAI speech-to-text. The audio is only held in memory
@@ -26,8 +28,9 @@ import java.util.Map;
 public class TranscriptionService {
 
     public static final long MAX_AUDIO_BYTES = 10L * 1024 * 1024;
-    // The question text is passed as a prompt so technical terms ("HashMap", "@Transactional") come out right
-    private static final int MAX_PROMPT_CHARS = 800;
+    // Fast speech is about 3 words a second; anything far above that was not spoken in the recording
+    static final double MAX_WORDS_PER_SECOND = 5.0;
+    static final int WORD_ALLOWANCE = 10;
 
     // OpenAI infers the audio format from the file name, so map each recorder format to its extension
     private static final Map<String, String> EXTENSION_BY_MEDIA_TYPE = Map.of(
@@ -62,11 +65,16 @@ public class TranscriptionService {
     }
 
     /**
+     * The question is deliberately not sent as a prompt: this model follows instructions, so on silence it
+     * repeated the question or even answered it. Without a prompt, silence comes back empty.
+     *
      * @param audio       the recording
      * @param contentType its media type as sent by the browser, e.g. "audio/webm;codecs=opus"
-     * @param questionText the question being answered (optional), used as a spelling hint
+     * @param durationMs  how long the recording is, as measured by the browser (optional), used to spot
+     *                    transcripts too long to have been spoken in it
+     * @return the transcript, or "" when nothing was said
      */
-    public String transcribe(byte[] audio, String contentType, String questionText) {
+    public String transcribe(byte[] audio, String contentType, Long durationMs) {
         if (!isAvailable()) {
             throw new TranscriptionException(TranscriptionException.Reason.UNAVAILABLE, "Voice input is unavailable right now.");
         }
@@ -81,17 +89,15 @@ public class TranscriptionService {
             throw new TranscriptionException(TranscriptionException.Reason.INVALID_AUDIO, "Unsupported audio format: " + contentType);
         }
 
-        String prompt = prompt(questionText);
-        String text = request(audio, extension, prompt);
-        if (prompt != null && isEchoOf(text, prompt)) {
-            // On silence or noise the model returns the hint itself. Ask again without it: silence then
-            // comes back empty, and quiet but real speech still gets transcribed.
-            text = request(audio, extension, null);
+        String text = request(audio, extension);
+        // Treated as empty, so the user is told nothing was caught instead of seeing words they never said
+        if (isSilencePhrase(text) || !couldHaveBeenSpoken(text, durationMs)) {
+            return "";
         }
         return text;
     }
 
-    private String request(byte[] audio, String extension, String prompt) {
+    private String request(byte[] audio, String extension) {
         MultiValueMap<String, Object> form = new LinkedMultiValueMap<>();
         form.add("file", new ByteArrayResource(audio) {
             @Override
@@ -101,9 +107,6 @@ public class TranscriptionService {
         });
         form.add("model", model);
         form.add("response_format", "json");
-        if (prompt != null) {
-            form.add("prompt", prompt);
-        }
 
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.MULTIPART_FORM_DATA);
@@ -125,10 +128,38 @@ public class TranscriptionService {
         }
     }
 
-    /** True when the transcript is (part of) the hint rather than something the user said. */
-    static boolean isEchoOf(String transcript, String prompt) {
-        String said = normalize(transcript);
-        return !said.isEmpty() && normalize(prompt).contains(said);
+    private static final Pattern LIST_LINE = Pattern.compile("(?m)^\\s*(?:\\d+\\.|[-*\u2022])\\s+\\S");
+
+    /**
+     * False for text that is written, not spoken: markdown (bold, headings, list lines) or more words than
+     * the recording is long enough to hold. Such text means the model generated it instead of transcribing.
+     */
+    static boolean couldHaveBeenSpoken(String transcript, Long durationMs) {
+        if (transcript == null || transcript.isBlank()) return true;
+        if (transcript.contains("**") || transcript.contains("##")) return false;
+        if (LIST_LINE.matcher(transcript).results().count() >= 2) return false;
+        if (durationMs != null && durationMs > 0) {
+            long words = transcript.trim().split("\\s+").length;
+            double maxWords = durationMs / 1000.0 * MAX_WORDS_PER_SECOND + WORD_ALLOWANCE;
+            return words <= maxWords;
+        }
+        return true;
+    }
+
+    /**
+     * Whole transcripts the model makes up for silence or background noise. It learned them from video subtitles,
+     * so they come back when nobody spoke. Only an exact match counts: an answer that merely contains
+     * "thank you" is kept.
+     */
+    private static final Set<String> SILENCE_PHRASES = Set.of(
+            "you", "thank you", "thanks", "thank you very much", "thank you so much",
+            "thanks for watching", "thank you for watching", "thanks for watching bye",
+            "thank you for watching bye", "please subscribe", "like and subscribe",
+            "bye", "bye bye", "okay", "ok", "hmm", "um", "uh",
+            "subtitles by the amara org community", "transcription by castingwords");
+
+    static boolean isSilencePhrase(String transcript) {
+        return SILENCE_PHRASES.contains(normalize(transcript));
     }
 
     private static String normalize(String text) {
@@ -142,13 +173,5 @@ public class TranscriptionService {
         // "audio/webm;codecs=opus" -> "audio/webm"
         String mediaType = contentType.split(";")[0].trim().toLowerCase(Locale.ROOT);
         return EXTENSION_BY_MEDIA_TYPE.get(mediaType);
-    }
-
-    private static String prompt(String questionText) {
-        if (questionText == null || questionText.isBlank()) {
-            return null;
-        }
-        String text = questionText.strip();
-        return text.length() <= MAX_PROMPT_CHARS ? text : text.substring(0, MAX_PROMPT_CHARS);
     }
 }

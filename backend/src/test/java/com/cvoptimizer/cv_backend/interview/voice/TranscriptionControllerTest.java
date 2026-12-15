@@ -32,10 +32,10 @@ class TranscriptionControllerTest {
 
     @Test
     void returnsTheTranscript() throws Exception {
-        when(service.transcribe(any(), eq("audio/webm;codecs=opus"), eq("What is CORS?")))
+        when(service.transcribe(any(), eq("audio/webm;codecs=opus"), eq(4200L)))
                 .thenReturn("CORS lets a server allow other origins.");
 
-        mvc.perform(multipart("/api/interview/transcribe").file(recording).param("question", "What is CORS?"))
+        mvc.perform(multipart("/api/interview/transcribe").file(recording).param("durationMs", "4200"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.text").value("CORS lets a server allow other origins."));
     }

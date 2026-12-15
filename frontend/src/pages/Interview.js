@@ -230,7 +230,6 @@ export default function Interview() {
           {qType === "OPEN" && isVoiceInputSupported() && (
             <VoiceRecordButton
               key={currentQuestion?.id}
-              questionText={currentQuestion?.text}
               disabled={loading}
               onTranscript={appendTranscript}
               onError={setPageError}
