@@ -15,7 +15,6 @@ import org.springframework.web.client.RestTemplate;
 
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -72,7 +71,7 @@ public class OpenAiResponsesClient {
 
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("model", model);
-        if (isReasoningModel(model)) {
+        if (AiEvaluationProperties.isReasoningModel(model)) {
             payload.put("reasoning", Map.of("effort", properties.getReasoningEffort()));
         }
         payload.put("max_output_tokens", maxOutputTokens);
@@ -116,14 +115,5 @@ public class OpenAiResponsesClient {
             }
         }
         return null;
-    }
-
-    /** Only reasoning models (o-series, gpt-5 family) accept the "reasoning" parameter; others return 400. */
-    static boolean isReasoningModel(String model) {
-        if (model == null) {
-            return false;
-        }
-        String m = model.toLowerCase(Locale.ROOT);
-        return m.startsWith("o1") || m.startsWith("o3") || m.startsWith("o4") || m.startsWith("gpt-5");
     }
 }

@@ -29,11 +29,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 @EvalSpringTest
 class QuestionQualityJudgeEvalTest {
 
-    // Set from the first runs (2026-12-14: relevance 3.89-4.00, depth 3.16-3.58, specificity 3.84-4.00), with a
-    // margin for judge variance. These guard against regressions; they are not quality targets.
+    // Reset when the judge moved from gpt-4o to gpt-6-luna (gpt-4o retires 2027-01-14). gpt-6-luna is the
+    // stricter judge: on the same 21 questions (2026-12-19, two runs) it gave relevance 4.05-4.19, depth 2.24-2.43,
+    // specificity 3.43-3.62.
+    // The thresholds leave a margin for judge variance. They guard against regressions; they are not quality targets.
     private static final double MIN_AVG_RELEVANCE = 3.5;
-    private static final double MIN_AVG_DEPTH = 2.8;
-    private static final double MIN_AVG_SPECIFICITY = 3.4;
+    private static final double MIN_AVG_DEPTH = 2.0;
+    private static final double MIN_AVG_SPECIFICITY = 3.2;
     private static final double MIN_JUDGED_SHARE = 0.9;
 
     @Autowired private JobSpecificInterviewPlannerService planner;

@@ -3,13 +3,15 @@ package com.cvoptimizer.cv_backend.interview.ai.config;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
+import java.util.Locale;
+
 @Component
 @ConfigurationProperties(prefix = "ai.evaluation")
 public class AiEvaluationProperties {
 
     private boolean enabled = false;
     private String apiKey;
-    private String model = "gpt-4o";
+    private String model = "gpt-6-luna";
     private String baseUrl = "https://api.openai.com/v1";
     private Integer maxContextItems = 3;
     private Integer maxOutputTokens = 500;
@@ -75,13 +77,20 @@ public class AiEvaluationProperties {
         return enabled && apiKey != null && !apiKey.isBlank();
     }
 
+    public boolean supportsReasoningEffort() {
+        return isReasoningModel(model);
+    }
+
     /**
      * The "reasoning" parameter is only accepted by OpenAI's reasoning models
-     * (o-series, gpt-5 family). Sending it to gpt-4o etc. causes a 400 error.
+     * (o-series, gpt-5 and gpt-6 families). Sending it to gpt-4o etc. causes a 400 error.
+     * Reasoning models that don't get it reason at their default effort, and those reasoning
+     * tokens count toward max_output_tokens.
      */
-    public boolean supportsReasoningEffort() {
+    public static boolean isReasoningModel(String model) {
         if (model == null) return false;
-        String m = model.toLowerCase();
-        return m.startsWith("o1") || m.startsWith("o3") || m.startsWith("o4") || m.startsWith("gpt-5");
+        String m = model.toLowerCase(Locale.ROOT);
+        return m.startsWith("o1") || m.startsWith("o3") || m.startsWith("o4")
+                || m.startsWith("gpt-5") || m.startsWith("gpt-6");
     }
 }

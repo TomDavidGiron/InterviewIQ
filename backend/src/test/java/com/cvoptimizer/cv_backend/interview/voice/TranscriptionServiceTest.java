@@ -33,7 +33,7 @@ class TranscriptionServiceTest {
         properties.setEnabled(true);
         properties.setApiKey("test-key");
         server = MockRestServiceServer.bindTo(restTemplate).build();
-        service = new TranscriptionService(properties, restTemplate, new ObjectMapper(), "gpt-4o-mini-transcribe");
+        service = new TranscriptionService(properties, restTemplate, new ObjectMapper(), "gpt-transcribe");
     }
 
     @Test
@@ -41,7 +41,7 @@ class TranscriptionServiceTest {
         server.expect(requestTo("https://api.openai.com/v1/audio/transcriptions"))
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(header("Authorization", "Bearer test-key"))
-                .andExpect(content().multipartDataContains(java.util.Map.of("model", "gpt-4o-mini-transcribe")))
+                .andExpect(content().multipartDataContains(java.util.Map.of("model", "gpt-transcribe")))
                 // the question is never sent: the model answered it on silence
                 .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("name=\"prompt\""))))
                 // the file name tells OpenAI the format

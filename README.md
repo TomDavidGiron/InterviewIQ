@@ -45,16 +45,16 @@ flowchart LR
     ENG --> PG
     JOB --> ENG
 
-    EVAL -->|gpt-4o| OAI[OpenAI]
-    RAG -->|embeddings, gpt-4o-mini rerank| OAI
-    VOICE -->|gpt-4o-mini-transcribe| OAI
+    EVAL -->|gpt-6-luna| OAI[OpenAI]
+    RAG -->|embeddings, gpt-6-luna rerank| OAI
+    VOICE -->|gpt-transcribe| OAI
 ```
 
 | Layer | Technology |
 |---|---|
 | Backend | Java 21, Spring Boot 3.5, Flyway |
 | Database | PostgreSQL 15 + pgvector (vectors) + built-in full-text search |
-| AI | OpenAI: `gpt-4o` (grading, feedback), `gpt-4o-mini` (reranking), `text-embedding-3-small`, `gpt-4o-mini-transcribe` |
+| AI | OpenAI: `gpt-6-luna` (grading, feedback, reranking), `text-embedding-3-small`, `gpt-transcribe` |
 | Job intake | schema.org JobPosting parsing, Jsoup, Playwright, Selenium, Tesseract OCR |
 | Frontend | React 19, Material UI 7, Axios |
 | Infrastructure | Railway (API + DB), Vercel (frontend), GitHub Actions (CI), Testcontainers (integration tests) |
@@ -71,7 +71,7 @@ POST /start or /job-specific
 
 POST /{id}/answer            (repeated)
   -> retrieve relevant knowledge notes (RAG)
-  -> grade the answer with gpt-4o using those notes (keyword scoring if no API key)
+  -> grade the answer with gpt-6-luna using those notes (keyword scoring if no API key)
   -> adaptive agent: next question, a follow-up on a missing concept, harder/easier, or finish early
 
 GET /{id}/summary
@@ -88,7 +88,7 @@ question text + tags
   -> vector search (pgvector, cosine)  --+
                                          +-> merge with Reciprocal Rank Fusion (k = 60)
   -> keyword search (Postgres full-text)-+
-  -> top 20 candidates reranked by gpt-4o-mini
+  -> top 20 candidates reranked by gpt-6-luna
   -> drop results below similarity 0.25 (unless the note contains every query term)
   -> top notes go into the grading prompt
 ```
@@ -123,14 +123,14 @@ The gold set has 39 bank questions, 54 paraphrases, 52 keyword queries, 12 queri
 
 | Mode | recall@5 | MRR | hit@1 | off-topic → empty |
 |---|---|---|---|---|
-| Vector only | 0.957 | 0.918 | 0.883 | 6/6 |
+| Vector only | 0.951 | 0.912 | 0.877 | 6/6 |
 | Vector + rerank | 0.979 | 0.972 | 0.963 | 6/6 |
 | Hybrid (vector + full-text, RRF) | 0.954 | 0.887 | 0.834 | 6/6 |
-| **Hybrid + rerank (production)** | **0.997** | **0.978** | 0.957 | **6/6** |
+| **Hybrid + rerank (production)** | **0.997** | **0.991** | **0.982** | **6/6** |
 
 ### Question quality: LLM judge
 
-`gpt-4o` grades the questions planned for a set of sample job postings (backend, frontend, ML, …) on relevance and specificity (1–5). Overall relevance is **4.1–4.3**. For the ML-engineer job, relevance went from **3.0 to 4.4** after skill ranking and ML questions were added.
+`gpt-6-luna` grades the questions planned for a set of sample job postings (backend, frontend, ML, …) on relevance, depth and specificity (1–5). Overall relevance is **4.05–4.19**. For the ML-engineer job, relevance went from **3.0 to 4.4** after skill ranking and ML questions were added (judged by `gpt-4o`). When `gpt-4o` was retired the judge moved to `gpt-6-luna`, which is stricter on depth (2.2–2.4, where `gpt-4o` gave 3.2–3.6 on earlier runs), so the eval thresholds were reset.
 
 ### Decisions the numbers made
 

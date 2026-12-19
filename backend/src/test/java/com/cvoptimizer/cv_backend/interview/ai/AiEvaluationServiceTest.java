@@ -171,7 +171,7 @@ class AiEvaluationServiceTest {
     private void configureProperties() {
         when(properties.isConfigured()).thenReturn(true);
         when(properties.getApiKey()).thenReturn("test-key");
-        when(properties.getModel()).thenReturn("gpt-4o");
+        when(properties.getModel()).thenReturn("gpt-6-luna");
         when(properties.getBaseUrl()).thenReturn("https://api.openai.com/v1");
         when(properties.getMaxOutputTokens()).thenReturn(500);
         when(properties.supportsReasoningEffort()).thenReturn(false);

@@ -17,7 +17,7 @@ public class RagProperties {
     // Second stage: an LLM regrades the top candidates
     private boolean rerankEnabled = true;
     private int rerankCandidates = 20;
-    private String rerankModel = "gpt-4o-mini";
+    private String rerankModel = "gpt-6-luna";
 
     public int getEmbeddingDimension() {
         return embeddingDimension;

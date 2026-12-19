@@ -53,7 +53,7 @@ public class TranscriptionService {
     public TranscriptionService(AiEvaluationProperties aiProperties,
                                 RestTemplate restTemplate,
                                 ObjectMapper objectMapper,
-                                @Value("${ai.transcription.model:gpt-4o-mini-transcribe}") String model) {
+                                @Value("${ai.transcription.model:gpt-transcribe}") String model) {
         this.aiProperties = aiProperties;
         this.restTemplate = restTemplate;
         this.objectMapper = objectMapper;
